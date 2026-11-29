@@ -73,6 +73,13 @@ cd <chronicle> && bun run link   # chronicle → ~/.local/bin (должен бы
 - Хук завершения и строка статуса — содержимое `integrations/claude-code/settings.json` добавить в `~/.claude/settings.json`. Итог формируется при любом завершении сессии: `/clear`, выход, `/logout`.
 - Строка статуса показывает результат фонового итога: `⏳` — формируется, `✓ 12:40 «итог…» +2` — отправлен (+знаний), `✖` — ошибка (см. `finish.log`), `⇡N` — отчёты в очереди.
 - Скил recall: `ln -s <chronicle>/integrations/skills/recall ~/.claude/skills/recall`.
+- Подсказка при ошибке (необязательно): упала команда Bash — хук сам ищет по строкам ошибки и при сильном совпадении подсказывает агенту запись. В `~/.claude/settings.json` → `hooks`:
+  ```json
+  "PostToolUseFailure": [
+    { "matcher": "Bash", "hooks": [{ "type": "command", "command": "chronicle hint --hook", "timeout": 10 }] }
+  ]
+  ```
+  Одна запись — не чаще раза за сессию; сбой сети — тишина. Отключить — убрать блок.
 
 ## 4. pi
 

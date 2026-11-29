@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 /** CLI chronicle — единственный путь доставки отчётов агентами (через outbox). */
 import { spawn } from 'node:child_process';
-import { mkdirSync, openSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { extractResultJsonSchema } from '../../contract/json-schema.ts';
 import { parseSessionReport } from '../../contract/report.ts';
 import { isAgyUserConversation } from '../adapters/agy.ts';
@@ -16,12 +16,14 @@ import { formatStatusLine, readLastFinish, writeLastFinish } from '../finish/las
 import { FinishState } from '../finish/state.ts';
 import { ApiClient } from './api.ts';
 import { type ClientConfig, loadClientConfig } from './config.ts';
+import { type HintInput, hint } from './hint.ts';
 import { type FlushResult, Outbox, type SendResult } from './outbox.ts';
 import { detectProject } from './project.ts';
 
 const USAGE = `Использование:
   chronicle search <текст ошибки или запрос> [--limit N]
   chronicle show <id>
+  chronicle hint --hook           хук PostToolUseFailure: упала команда Bash — подсказка из базы ловушек
   chronicle searches [--days N] [--misses]
                                  журнал поисков по базе знаний (по умолчанию 7 дн.); --misses — только пустые
   chronicle used <id> --helped yes|no|unknown
@@ -257,6 +259,25 @@ async function main(argv: string[]) {
     const idle = flags.idle ? Number(flags.idle) : undefined;
     const report = dayReport(facts, { day, idleGapMinutes: idle, project: flags.project });
     return console.log(formatDayReport(report, facts.settings.timezone));
+  }
+
+  // Хук упавшей команды: до сброса очереди (лишняя задержка агенту), любой сбой — тишина
+  if (cmd === 'hint') {
+    try {
+      const input = JSON.parse(await Bun.stdin.text()) as HintInput;
+      const session = (input.session_id ?? 'none').replace(/[^\w-]/g, '_');
+      const seenFile = join(config.stateDir, 'hints', `${session}.txt`);
+      const seen = new Set(existsSync(seenFile) ? readFileSync(seenFile, 'utf8').split('\n').filter(Boolean) : []);
+      const project = { ...detectProject(input.cwd ?? process.cwd()), host: config.host };
+      const out = await hint(input, { seen, search: (q) => api.search(q, project, 5, 'hook') });
+      if (!out) return;
+      mkdirSync(dirname(seenFile), { recursive: true });
+      writeFileSync(seenFile, [...seen].join('\n'));
+      console.log(JSON.stringify(out));
+    } catch {
+      // подсказка необязательна: работу агента не ломаем
+    }
+    return;
   }
 
   // list показывает очередь как есть — для диагностики

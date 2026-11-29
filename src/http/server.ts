@@ -87,7 +87,7 @@ export function createHandler({
         },
         limit: Number(p.get('limit') ?? 10),
         person,
-        source: 'cli',
+        source: p.get('source') === 'hook' ? 'hook' : 'cli',
       });
       return json(hits);
     }

@@ -112,7 +112,7 @@
 - `{ entryId, segment?, helped: true | false | null, at }` — приходит в отчёте сегмента (основной путь, из выжимки) или отдельным вызовом.
 
 ### KnowledgeSearch (журнал поисков)
-- `{ at, person, source: cli | mcp, projectId, query, hits, topId, topScore }` — каждый поиск, **включая пустые**: `found` у записей промахов не показывает, а по журналу видно, ищут ли агенты и находят ли (`chronicle searches`).
+- `{ at, person, source: cli | mcp | hook, projectId, query, hits, topId, topScore }` — каждый поиск, **включая пустые**: `found` у записей промахов не показывает, а по журналу видно, ищут ли агенты и находят ли (`chronicle searches`).
 
 ## 3. Процессы над данными
 
@@ -179,7 +179,7 @@ JSON. Все пути, кроме `/v1/health`, требуют `Authorization: B
 
 ### Знания
 
-**`GET /v1/knowledge/search?q=&remote=&host=&path=&name=&limit=`** — нечёткий поиск по активным записям: общие + записи проекта, из которого ищут. Проект определяется по `remote`, иначе по `host + path`; записи чужих проектов не возвращаются. `limit` — по умолчанию 10. Каждое попадание увеличивает `found`; поиск пишется в журнал (`source: cli`).
+**`GET /v1/knowledge/search?q=&remote=&host=&path=&name=&limit=`** — нечёткий поиск по активным записям: общие + записи проекта, из которого ищут. Проект определяется по `remote`, иначе по `host + path`; записи чужих проектов не возвращаются. `limit` — по умолчанию 10. Каждое попадание увеличивает `found`; поиск пишется в журнал (`source: cli`). Релевантность: многострочный запрос — по лучшей строке; дословный симптом записи (от 30 символов) внутри запроса — 1. `source=hook` (подсказка `chronicle hint`) — строгая релевантность: взаимная схожесть строки ошибки с симптомом, без доли слов запроса — иначе общие сообщения («Нет такого файла») находят что угодно.
 
 **`GET /v1/knowledge/searches?from=&misses=1&limit=`** — журнал поисков с даты `from` (ISO 8601), новые первыми: `{ total, misses, items }`; `misses=1` — в `items` только пустые, `limit` — по умолчанию 50. Нет `from` — `422`.
 
@@ -221,6 +221,7 @@ JSON. Все пути, кроме `/v1/health`, требуют `Authorization: B
 |---|---|
 | `chronicle search <текст ошибки> [--limit N]` | поиск; проект — по git текущего каталога |
 | `chronicle show <id>` | запись целиком (markdown) |
+| `chronicle hint --hook` | хук `PostToolUseFailure` Claude Code: строки ошибки упавшей команды Bash → поиск (`source=hook`) → `additionalContext` с записями от 0.9; одна запись — раз за сессию (`<stateDir>/hints/`) |
 | `chronicle searches [--days N] [--misses]` | журнал поисков за N дней (по умолчанию 7): итог, доля промахов, строки поисков |
 | `chronicle used <id> --helped yes\|no\|unknown` | ручная отметка пользы |
 

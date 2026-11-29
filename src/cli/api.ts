@@ -31,10 +31,12 @@ export class ApiClient {
     }
   }
 
-  async search(q: string, project: ProjectRef, limit = 10): Promise<SearchHit[]> {
+  /** source — для журнала поисков: hook — подсказка хука упавшей команды */
+  async search(q: string, project: ProjectRef, limit = 10, source: 'cli' | 'hook' = 'cli'): Promise<SearchHit[]> {
     const params = new URLSearchParams({ q, name: project.name, host: project.host, path: project.path });
     if (project.remote) params.set('remote', project.remote);
     params.set('limit', String(limit));
+    if (source !== 'cli') params.set('source', source);
     return (await this.ok(await this.request(`/v1/knowledge/search?${params}`))).json() as Promise<SearchHit[]>;
   }
 

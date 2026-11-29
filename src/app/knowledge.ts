@@ -1,4 +1,4 @@
-import { queryScore } from '../domain/similarity.ts';
+import { queryScore, similarity, stems } from '../domain/similarity.ts';
 import type { KnowledgeEntry, ProjectRef, Store, StoredSearch } from './store.ts';
 
 export interface SearchHit {
@@ -10,8 +10,8 @@ export interface SearchHit {
   score: number;
 }
 
-/** Откуда пришёл поиск: CLI (`chronicle search`), MCP (`knowledge_search`) */
-export type SearchSource = 'cli' | 'mcp';
+/** Откуда пришёл поиск: CLI (`chronicle search`), MCP (`knowledge_search`), хук упавшей команды (`chronicle hint`) */
+export type SearchSource = 'cli' | 'mcp' | 'hook';
 
 /** Кто ищет — для журнала поисков */
 export interface Searcher {
@@ -30,6 +30,36 @@ export interface SearchQuery extends Searcher {
 /** Текст записи для поиска: дословные симптомы — главный ключ. */
 export function entryText(e: Pick<KnowledgeEntry, 'id' | 'title' | 'symptoms' | 'tags'>): string {
   return [e.id, e.title, ...e.symptoms, ...e.tags].join(' ');
+}
+
+/** Симптом короче — слишком общий («No such file or directory»), чтобы его вхождение в запрос считать совпадением */
+const MIN_SYMPTOM_IN_QUERY = 30;
+
+/**
+ * Релевантность запроса записи, 0..1. Многострочный запрос (вывод упавшей команды) — по лучшей строке.
+ * Дословный симптом записи внутри запроса — 1: в выводе вокруг ошибки бывают пути и числа этого запуска.
+ */
+function relevance(q: string, e: KnowledgeEntry, source: SearchSource): number {
+  const lower = q.toLowerCase();
+  if (e.symptoms.some((s) => s.length >= MIN_SYMPTOM_IN_QUERY && lower.includes(s.toLowerCase()))) return 1;
+  const lines = q.split('\n').filter((l) => l.trim() !== '');
+  if (source === 'hook') return symptomScore(lines, e.symptoms);
+  const text = entryText(e);
+  return lines.length <= 1 ? queryScore(q, text) : Math.max(...lines.map((l) => queryScore(l, text)));
+}
+
+/**
+ * Строгая релевантность для хука (агент не просил подсказку — шум недопустим): лучшая взаимная
+ * схожесть строки ошибки с дословным симптомом записи. Доля слов запроса в тексте записи
+ * (обычный поиск) здесь даёт ложные совпадения: «ls: … Нет такого файла» находит что угодно.
+ */
+function symptomScore(lines: string[], symptoms: string[]): number {
+  let best = 0;
+  for (const line of lines) {
+    const ls = stems(line);
+    for (const s of symptoms) best = Math.max(best, similarity(ls, stems(s)));
+  }
+  return best;
 }
 
 /** Нечёткий поиск из рабочего каталога агента: проект определяется по remote или host+path. */
@@ -54,7 +84,7 @@ export function searchEntries(
       scope: e.projectId ?? 'global',
       kind: e.kind,
       title: e.title,
-      score: queryScore(q, entryText(e)),
+      score: relevance(q, e, query.source),
     }))
     .filter((h) => h.score >= minScore)
     .sort((a, b) => b.score - a.score)

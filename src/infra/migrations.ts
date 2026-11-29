@@ -158,7 +158,7 @@ export const MIGRATIONS: string[] = [
     id INTEGER PRIMARY KEY,
     at TEXT NOT NULL,
     person TEXT,
-    source TEXT NOT NULL CHECK (source IN ('cli', 'mcp')),
+    source TEXT NOT NULL CHECK (source IN ('cli', 'mcp', 'hook')),
     project_id TEXT REFERENCES projects(id), -- NULL — искали только в общих
     query TEXT NOT NULL,
     hits INTEGER NOT NULL,

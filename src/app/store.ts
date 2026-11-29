@@ -82,7 +82,7 @@ export interface KnowledgeEntry extends NewEntry {
 /** Поиск по базе знаний — запись журнала */
 export interface NewSearch {
   person: string | null;
-  source: 'cli' | 'mcp';
+  source: 'cli' | 'mcp' | 'hook';
   /** Проект, из которого искали; null — только общие записи */
   projectId: string | null;
   query: string;

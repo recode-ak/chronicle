@@ -34,7 +34,9 @@ describe('знания: поиск, просмотр, польза', () => {
         tags: ['biome', 'json'],
       }),
     );
-    store.insertEntry(entry({ id: 'K-ssh', title: 'ssh-деплой: bun не найден', symptoms: ['bun: command not found'] }));
+    store.insertEntry(
+      entry({ id: 'K-ssh', title: 'ssh-деплой: bun не найден', symptoms: ['bash: line 1: bun: command not found'] }),
+    );
     store.insertEntry(
       entry({ id: 'K-hub', projectId: 'u7-hub', title: 'markdown-it экранирует фигурные скобки json' }),
     );
@@ -48,6 +50,37 @@ describe('знания: поиск, просмотр, польза', () => {
   it('находит по дословному тексту ошибки', () => {
     const res = searchKnowledge(store, { q: 'zsh: bun: command not found', project: school, ...by });
     expect(res[0]?.id).toBe('K-ssh');
+  });
+
+  it('многострочный запрос: релевантность — по лучшей строке', () => {
+    const line = 'zsh: bun: command not found';
+    const [single] = searchKnowledge(store, { q: line, project: school, ...by });
+    const q = `Exit code 127\nstarting deploy step one two three\n${line}`;
+    expect(searchKnowledge(store, { q, project: school, ...by })[0]).toMatchObject({
+      id: 'K-ssh',
+      score: single?.score,
+    });
+  });
+
+  it('симптом записи целиком внутри строки запроса — полное совпадение', () => {
+    const q = 'deploy failed: bash: line 1: bun: command not found (retry 2)';
+    expect(searchKnowledge(store, { q, project: school, ...by })[0]).toMatchObject({ id: 'K-ssh', score: 1 });
+  });
+
+  it('хук: строгая релевантность — по взаимной схожести с симптомом, а не по доле слов запроса', () => {
+    const q = 'bun not found';
+    const loose = searchKnowledge(store, { q, project: school, ...by })[0];
+    const strict = searchKnowledge(store, { q, project: school, person: 'nur', source: 'hook' })[0];
+    expect(loose?.score).toBe(1);
+    expect(strict?.id).toBe('K-ssh');
+    expect(strict?.score).toBeLessThan(0.9);
+    const exact = searchKnowledge(store, {
+      q: 'bash: line 7: bun: command not found',
+      project: school,
+      person: 'nur',
+      source: 'hook',
+    });
+    expect(exact[0]?.score).toBeGreaterThanOrEqual(0.9);
   });
 
   it('без проекта (неизвестный путь) ищет только в общем', () => {
