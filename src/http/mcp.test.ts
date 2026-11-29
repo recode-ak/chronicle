@@ -115,6 +115,12 @@ describe('MCP /mcp', () => {
     expect(byError.result?.structuredContent?.hits).toMatchObject([{ id: 'K-ssh' }]);
   });
 
+  it('knowledge_search пишет поиск в журнал: человек по токену, источник mcp', async () => {
+    await call('knowledge_search', { query: 'bun: command not found' });
+    const [s] = store.searchesSince('2000-01-01T00:00:00Z');
+    expect(s).toMatchObject({ person: 'nur', source: 'mcp', query: 'bun: command not found', topId: 'K-ssh' });
+  });
+
   it('knowledge_get возвращает запись; неизвестная — isError', async () => {
     const entry = await call('knowledge_get', { id: 'K-ssh' });
     expect(entry.result?.content?.[0]?.text).toContain('export PATH="$HOME/.bun/bin:$PATH"');

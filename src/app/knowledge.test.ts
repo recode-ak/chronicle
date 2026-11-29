@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
 import { openStore, type SqliteStore } from '../infra/sqlite-store.ts';
-import { getEntry, recordUsage, searchKnowledge } from './knowledge.ts';
+import { getEntry, recordUsage, searchKnowledge, searchLog } from './knowledge.ts';
 import type { NewEntry } from './store.ts';
 
 const entry = (over: Partial<NewEntry>): NewEntry => ({
@@ -16,6 +16,7 @@ const entry = (over: Partial<NewEntry>): NewEntry => ({
 });
 
 const school = { name: 'u7-school', host: 'laptop', path: '/school', remote: 'github.com/nurgeo/u7-school' };
+const by = { person: 'nur', source: 'cli' } as const;
 const hub = { name: 'u7-hub', host: 'laptop', path: '/hub', remote: 'github.com/nurgeo/u7-hub' };
 
 describe('знания: поиск, просмотр, польза', () => {
@@ -40,27 +41,27 @@ describe('знания: поиск, просмотр, польза', () => {
   });
 
   it('ищет в своём проекте и в общем, но не в чужом проекте', () => {
-    const res = searchKnowledge(store, { q: 'json', project: school });
+    const res = searchKnowledge(store, { q: 'json', project: school, ...by });
     expect(res.map((r) => r.id)).toEqual(['K-biome']);
   });
 
   it('находит по дословному тексту ошибки', () => {
-    const res = searchKnowledge(store, { q: 'zsh: bun: command not found', project: school });
+    const res = searchKnowledge(store, { q: 'zsh: bun: command not found', project: school, ...by });
     expect(res[0]?.id).toBe('K-ssh');
   });
 
   it('без проекта (неизвестный путь) ищет только в общем', () => {
-    const res = searchKnowledge(store, { q: 'json bun', project: { name: 'x', host: 'laptop', path: '/x' } });
+    const res = searchKnowledge(store, { q: 'json bun', project: { name: 'x', host: 'laptop', path: '/x' }, ...by });
     expect(res.map((r) => r.id)).toEqual(['K-ssh']);
   });
 
   it('не показывает архивные записи', () => {
     store.archiveEntry('K-biome');
-    expect(searchKnowledge(store, { q: 'biome', project: school })).toEqual([]);
+    expect(searchKnowledge(store, { q: 'biome', project: school, ...by })).toEqual([]);
   });
 
   it('считает попадания в выдачу и открытия', () => {
-    searchKnowledge(store, { q: 'biome', project: school });
+    searchKnowledge(store, { q: 'biome', project: school, ...by });
     const e = getEntry(store, 'K-biome');
     expect(e?.found).toBe(1);
     expect(e?.opened).toBe(1);
@@ -72,5 +73,43 @@ describe('знания: поиск, просмотр, польза', () => {
     const e = getEntry(store, 'K-ssh');
     expect(e?.helped).toBe(1);
     expect(e?.lastUsedAt).not.toBeNull();
+  });
+});
+
+describe('знания: журнал поисков', () => {
+  let store: SqliteStore;
+  beforeEach(() => {
+    store = openStore(':memory:');
+    store.createProject(school);
+    store.insertEntry(entry({ id: 'K-ssh', title: 'ssh-деплой: bun не найден', symptoms: ['bun: command not found'] }));
+  });
+
+  it('пишет каждый поиск: кто, откуда, проект, сколько найдено, лучшее совпадение', () => {
+    searchKnowledge(store, { q: 'bun: command not found', project: school, person: 'nur', source: 'mcp' });
+    const [s] = searchLog(store, { from: '2000-01-01T00:00:00Z' }).items;
+    expect(s).toMatchObject({ person: 'nur', source: 'mcp', projectId: 'u7-school', query: 'bun: command not found' });
+    expect(s?.hits).toBe(1);
+    expect(s?.topId).toBe('K-ssh');
+    expect(s?.topScore).toBeGreaterThan(0.4);
+  });
+
+  it('пустой поиск тоже в журнале — промахи видны', () => {
+    searchKnowledge(store, { q: 'совсем другое', project: school, ...by });
+    const log = searchLog(store, { from: '2000-01-01T00:00:00Z' });
+    expect(log.total).toBe(1);
+    expect(log.misses).toBe(1);
+    expect(log.items[0]).toMatchObject({ hits: 0, topId: null, topScore: null });
+  });
+
+  it('журнал — с даты, новые первыми; только промахи — по флагу', () => {
+    searchKnowledge(store, { q: 'bun: command not found', project: school, ...by });
+    searchKnowledge(store, { q: 'совсем другое', project: school, ...by });
+    const all = searchLog(store, { from: '2000-01-01T00:00:00Z' });
+    expect(all.items.map((i) => i.query)).toEqual(['совсем другое', 'bun: command not found']);
+    expect(all).toMatchObject({ total: 2, misses: 1 });
+    const misses = searchLog(store, { from: '2000-01-01T00:00:00Z', missesOnly: true });
+    expect(misses.items.map((i) => i.query)).toEqual(['совсем другое']);
+    expect(misses).toMatchObject({ total: 2, misses: 1 });
+    expect(searchLog(store, { from: '2999-01-01T00:00:00Z' }).total).toBe(0);
   });
 });

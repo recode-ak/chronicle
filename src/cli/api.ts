@@ -1,6 +1,6 @@
 /** HTTP-клиент сервиса. Сетевые сбои и 5xx — «недоступен» (отчёт останется в очереди). */
 import type { Facts } from '../app/facts.ts';
-import type { SearchHit } from '../app/knowledge.ts';
+import type { SearchHit, SearchLog } from '../app/knowledge.ts';
 import type { KnowledgeEntry, ProjectRef } from '../app/store.ts';
 import type { SendResult } from './outbox.ts';
 
@@ -36,6 +36,13 @@ export class ApiClient {
     if (project.remote) params.set('remote', project.remote);
     params.set('limit', String(limit));
     return (await this.ok(await this.request(`/v1/knowledge/search?${params}`))).json() as Promise<SearchHit[]>;
+  }
+
+  /** Журнал поисков с даты; misses — только пустые */
+  async searches(from: string, misses: boolean): Promise<SearchLog> {
+    const params = new URLSearchParams({ from });
+    if (misses) params.set('misses', '1');
+    return (await this.ok(await this.request(`/v1/knowledge/searches?${params}`))).json() as Promise<SearchLog>;
   }
 
   async get(id: string): Promise<KnowledgeEntry | null> {

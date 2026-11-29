@@ -111,6 +111,9 @@
 ### KnowledgeUsage
 - `{ entryId, segment?, helped: true | false | null, at }` — приходит в отчёте сегмента (основной путь, из выжимки) или отдельным вызовом.
 
+### KnowledgeSearch (журнал поисков)
+- `{ at, person, source: cli | mcp, projectId, query, hits, topId, topScore }` — каждый поиск, **включая пустые**: `found` у записей промахов не показывает, а по журналу видно, ищут ли агенты и находят ли (`chronicle searches`).
+
 ## 3. Процессы над данными
 
 ### Приём отчёта (синхронно)
@@ -153,6 +156,7 @@
 | `knowledge_entries` | курированные записи и счётчики `found`, `opened`, `last_used_at` |
 | `knowledge_history` | история записи |
 | `knowledge_usage` | отметки пользы |
+| `knowledge_searches` | журнал поисков: кто, откуда, проект, запрос, число находок, лучшее совпадение |
 
 Массивы (`symptoms`, `tags`) хранятся JSON-строкой. Переход на модель v2 (миграция 3) — миграцией без конвертации старых данных: `project_id = NULL` у результатов, коммитов, файлов и кандидатов читается как проект запуска сессии, старые сегменты — по правилу «сегмент без ходов»; живые сессии пересобираются через `replay`. Бэкап — копия файла (`sqlite3 .backup`).
 
@@ -175,7 +179,9 @@ JSON. Все пути, кроме `/v1/health`, требуют `Authorization: B
 
 ### Знания
 
-**`GET /v1/knowledge/search?q=&remote=&host=&path=&name=&limit=`** — нечёткий поиск по активным записям: общие + записи проекта, из которого ищут. Проект определяется по `remote`, иначе по `host + path`; записи чужих проектов не возвращаются. `limit` — по умолчанию 10. Каждое попадание увеличивает `found`.
+**`GET /v1/knowledge/search?q=&remote=&host=&path=&name=&limit=`** — нечёткий поиск по активным записям: общие + записи проекта, из которого ищут. Проект определяется по `remote`, иначе по `host + path`; записи чужих проектов не возвращаются. `limit` — по умолчанию 10. Каждое попадание увеличивает `found`; поиск пишется в журнал (`source: cli`).
+
+**`GET /v1/knowledge/searches?from=&misses=1&limit=`** — журнал поисков с даты `from` (ISO 8601), новые первыми: `{ total, misses, items }`; `misses=1` — в `items` только пустые, `limit` — по умолчанию 50. Нет `from` — `422`.
 
 ```json
 [{ "id": "bun-lockfile-old-server", "scope": "global", "kind": "trap", "title": "…", "score": 0.82 }]
@@ -199,7 +205,7 @@ JSON. Все пути, кроме `/v1/health`, требуют `Authorization: B
 
 | Инструмент | Аргументы | Что делает |
 |---|---|---|
-| `knowledge_search` | `query`, `project_remote?`, `limit?` | как `GET /v1/knowledge/search`; проект — по remote |
+| `knowledge_search` | `query`, `project_remote?`, `limit?` | как `GET /v1/knowledge/search`; проект — по remote; в журнал — с `source: mcp` |
 | `knowledge_get` | `id` | запись целиком |
 | `knowledge_used` | `id`, `helped` | отметка пользы |
 
@@ -215,6 +221,7 @@ JSON. Все пути, кроме `/v1/health`, требуют `Authorization: B
 |---|---|
 | `chronicle search <текст ошибки> [--limit N]` | поиск; проект — по git текущего каталога |
 | `chronicle show <id>` | запись целиком (markdown) |
+| `chronicle searches [--days N] [--misses]` | журнал поисков за N дней (по умолчанию 7): итог, доля промахов, строки поисков |
 | `chronicle used <id> --helped yes\|no\|unknown` | ручная отметка пользы |
 
 **Отчёты**

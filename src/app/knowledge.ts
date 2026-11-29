@@ -1,5 +1,5 @@
 import { queryScore } from '../domain/similarity.ts';
-import type { KnowledgeEntry, ProjectRef, Store } from './store.ts';
+import type { KnowledgeEntry, ProjectRef, Store, StoredSearch } from './store.ts';
 
 export interface SearchHit {
   id: string;
@@ -10,7 +10,16 @@ export interface SearchHit {
   score: number;
 }
 
-export interface SearchQuery {
+/** Откуда пришёл поиск: CLI (`chronicle search`), MCP (`knowledge_search`) */
+export type SearchSource = 'cli' | 'mcp';
+
+/** Кто ищет — для журнала поисков */
+export interface Searcher {
+  person: string | null;
+  source: SearchSource;
+}
+
+export interface SearchQuery extends Searcher {
   q: string;
   /** Откуда ищут: по нему определяется проект; записи чужих проектов не показываются */
   project: ProjectRef;
@@ -30,11 +39,11 @@ export function searchKnowledge(store: Store, query: SearchQuery): SearchHit[] {
 
 /**
  * Нечёткий поиск по активным записям проекта (null — только общие) и общего scope;
- * учитывает попадание в выдачу.
+ * учитывает попадание в выдачу и пишет поиск в журнал (пустой — тоже: так видны промахи).
  */
 export function searchEntries(
   store: Store,
-  query: { q: string; projectId: string | null; limit?: number; minScore?: number },
+  query: Searcher & { q: string; projectId: string | null; limit?: number; minScore?: number },
 ): SearchHit[] {
   const { q, projectId, limit = 10, minScore = 0.4 } = query;
 
@@ -52,7 +61,37 @@ export function searchEntries(
     .slice(0, limit);
 
   store.markFound(hits.map((h) => h.id));
+  const top = hits[0];
+  store.insertSearch({
+    person: query.person,
+    source: query.source,
+    projectId,
+    query: q,
+    hits: hits.length,
+    topId: top?.id ?? null,
+    topScore: top ? Math.round(top.score * 1000) / 1000 : null,
+  });
   return hits;
+}
+
+export interface SearchLog {
+  /** Поисков с даты */
+  total: number;
+  /** Из них пустых */
+  misses: number;
+  /** Новые первыми; при missesOnly — только пустые */
+  items: StoredSearch[];
+}
+
+/** Журнал поисков с даты: сколько искали, сколько промахов и что именно. */
+export function searchLog(store: Store, query: { from: string; missesOnly?: boolean; limit?: number }): SearchLog {
+  const all = store.searchesSince(query.from);
+  const misses = all.filter((s) => s.hits === 0);
+  return {
+    total: all.length,
+    misses: misses.length,
+    items: (query.missesOnly ? misses : all).slice(0, query.limit ?? 50),
+  };
 }
 
 /** Запись целиком; учитывает открытие. */

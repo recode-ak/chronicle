@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
+import type { SearchLog } from '../app/knowledge.ts';
 import { openStore, type SqliteStore } from '../infra/sqlite-store.ts';
 import { createHandler } from './server.ts';
 
@@ -106,6 +107,16 @@ describe('HTTP API /v1', () => {
     const qs = new URLSearchParams({ q: 'bun command not found', ...project }).toString();
     const search = (await (await call(`/v1/knowledge/search?${qs}`)).json()) as { id: string }[];
     expect(search[0]?.id).toBe('K-ssh');
+    await call(`/v1/knowledge/search?${new URLSearchParams({ q: 'нет такого', ...project })}`);
+
+    const log = (await (await call('/v1/knowledge/searches?from=2000-01-01T00:00:00Z')).json()) as SearchLog;
+    expect(log).toMatchObject({ total: 2, misses: 1 });
+    expect(log.items[1]).toMatchObject({ source: 'cli', query: 'bun command not found', topId: 'K-ssh' });
+    const misses = (await (
+      await call('/v1/knowledge/searches?from=2000-01-01T00:00:00Z&misses=1')
+    ).json()) as SearchLog;
+    expect(misses.items.map((i) => i.query)).toEqual(['нет такого']);
+    expect((await call('/v1/knowledge/searches')).status).toBe(422);
 
     const entry = await call('/v1/knowledge/K-ssh');
     expect(((await entry.json()) as { fix: string }).fix).toBe('export PATH');

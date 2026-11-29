@@ -9,7 +9,7 @@ import { isAgyUserConversation } from '../adapters/agy.ts';
 import { type AgyHookDeps, onAgyExit, onAgyHook } from '../adapters/agy-hook.ts';
 import { AGENT_NAMES, getAdapter } from '../adapters/index.ts';
 import { dayReport, formatDayReport } from '../app/day-report.ts';
-import { formatEntry } from '../app/format.ts';
+import { formatEntry, formatSearchLog } from '../app/format.ts';
 import { localDate } from '../domain/day.ts';
 import { runFinish } from '../finish/finish.ts';
 import { formatStatusLine, readLastFinish, writeLastFinish } from '../finish/last-result.ts';
@@ -22,6 +22,8 @@ import { detectProject } from './project.ts';
 const USAGE = `Использование:
   chronicle search <текст ошибки или запрос> [--limit N]
   chronicle show <id>
+  chronicle searches [--days N] [--misses]
+                                 журнал поисков по базе знаний (по умолчанию 7 дн.); --misses — только пустые
   chronicle used <id> --helped yes|no|unknown
   chronicle report submit <файл|->
   chronicle report day [YYYY-MM-DD] [--person <кто>|*] [--project <id>] [--idle <мин>]
@@ -46,7 +48,7 @@ function fail(message: string): never {
 }
 
 /** Флаги без значения */
-const SWITCHES = new Set(['hook', 'detach', 'no-model']);
+const SWITCHES = new Set(['hook', 'detach', 'no-model', 'misses']);
 
 function splitFlags(args: string[]): { flags: Record<string, string>; positional: string[] } {
   const flags: Record<string, string> = {};
@@ -271,6 +273,15 @@ async function main(argv: string[]) {
     if (hits.length === 0) return console.log('Ничего не найдено.');
     for (const h of hits) console.log(`• [${h.id}] (${h.kind}, ${h.scope}) ${h.title}`);
     return;
+  }
+
+  if (cmd === 'searches') {
+    const days = Number(flags.days ?? 7);
+    if (!Number.isInteger(days) || days < 1) fail('--days: целое число ≥ 1');
+    const from = new Date(Date.now() - days * 86_400_000).toISOString();
+    const log = await api.searches(from, flags.misses === 'true');
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return console.log(formatSearchLog(log, { days, timeZone }));
   }
 
   if (cmd === 'show') {

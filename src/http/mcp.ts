@@ -85,13 +85,13 @@ function parseArgs<T extends v.GenericSchema>(schema: T, args: unknown): v.Infer
   return res.success ? res.output : res.issues.map((i) => `${v.getDotPath(i) ?? 'аргументы'}: ${i.message}`).join('; ');
 }
 
-function callTool(store: Store, name: string, args: unknown): ToolResult {
+function callTool(store: Store, person: string, name: string, args: unknown): ToolResult {
   if (name === 'knowledge_search') {
     const a = parseArgs(SearchArgs, args);
     if (typeof a === 'string') return text(a, undefined, true);
     const remote = a.project_remote ? normalizeRemote(a.project_remote) : null;
     const projectId = remote ? store.findProjectByRemote(remote) : null;
-    const hits = searchEntries(store, { q: a.query, projectId, limit: a.limit });
+    const hits = searchEntries(store, { q: a.query, projectId, limit: a.limit, person, source: 'mcp' });
     const lines = hits.map((h) => `• [${h.id}] (${h.kind}, ${h.scope}) ${h.title}`);
     return text(lines.join('\n') || 'Ничего не найдено.', { hits });
   }
@@ -116,7 +116,7 @@ interface RpcRequest {
   params?: Record<string, unknown>;
 }
 
-function dispatch(store: Store, req: RpcRequest): unknown {
+function dispatch(store: Store, person: string, req: RpcRequest): unknown {
   switch (req.method) {
     case 'initialize': {
       const requested = String(req.params?.protocolVersion ?? '');
@@ -132,7 +132,7 @@ function dispatch(store: Store, req: RpcRequest): unknown {
     case 'tools/list':
       return { tools: TOOLS };
     case 'tools/call':
-      return callTool(store, String(req.params?.name ?? ''), req.params?.arguments);
+      return callTool(store, person, String(req.params?.name ?? ''), req.params?.arguments);
     default:
       throw new RpcError(-32601, `метод не поддерживается: ${req.method}`);
   }
@@ -147,18 +147,19 @@ const rpcResponse = (
   ...body,
 });
 
-function handleOne(store: Store, req: RpcRequest): unknown | null {
+function handleOne(store: Store, person: string, req: RpcRequest): unknown | null {
   // Уведомления (без id) ответа не требуют
   if (req.id === undefined) return null;
   try {
-    return rpcResponse(req.id, { result: dispatch(store, req) });
+    return rpcResponse(req.id, { result: dispatch(store, person, req) });
   } catch (e) {
     const code = e instanceof RpcError ? e.code : -32603;
     return rpcResponse(req.id, { error: { code, message: e instanceof Error ? e.message : String(e) } });
   }
 }
 
-export async function handleMcp(store: Store, req: Request): Promise<Response> {
+/** person — человек по токену запроса (для журнала поисков) */
+export async function handleMcp(store: Store, req: Request, person: string): Promise<Response> {
   if (req.method !== 'POST') return new Response(null, { status: 405, headers: { allow: 'POST' } });
 
   let body: unknown;
@@ -169,7 +170,7 @@ export async function handleMcp(store: Store, req: Request): Promise<Response> {
   }
   const batch = Array.isArray(body);
   const requests = (batch ? body : [body]) as RpcRequest[];
-  const replies = requests.map((r) => handleOne(store, r)).filter((r) => r !== null);
+  const replies = requests.map((r) => handleOne(store, person, r)).filter((r) => r !== null);
   if (replies.length === 0) return new Response(null, { status: 202 });
   return Response.json(batch ? replies : replies[0]);
 }

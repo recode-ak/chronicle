@@ -2,7 +2,7 @@
 import * as v from 'valibot';
 import { getFacts } from '../app/facts.ts';
 import { importEntries } from '../app/import-entries.ts';
-import { getEntry, recordUsage, searchKnowledge } from '../app/knowledge.ts';
+import { getEntry, recordUsage, searchKnowledge, searchLog } from '../app/knowledge.ts';
 import type { Store } from '../app/store.ts';
 import { submitReport } from '../app/submit-report.ts';
 import { dayBounds } from '../domain/day.ts';
@@ -45,7 +45,7 @@ export function createHandler({
     const person = personOf(req);
     if (person === null) return json({ error: 'unauthorized' }, 401);
 
-    if (path === '/mcp') return handleMcp(store, req);
+    if (path === '/mcp') return handleMcp(store, req, person);
 
     if (req.method === 'POST' && path === '/v1/reports') {
       const body = await req.json().catch(() => undefined);
@@ -86,8 +86,17 @@ export function createHandler({
           remote: p.get('remote') ?? undefined,
         },
         limit: Number(p.get('limit') ?? 10),
+        person,
+        source: 'cli',
       });
       return json(hits);
+    }
+
+    if (req.method === 'GET' && path === '/v1/knowledge/searches') {
+      const p = url.searchParams;
+      const from = p.get('from') ?? '';
+      if (Number.isNaN(Date.parse(from))) return json({ error: 'ожидается from (ISO 8601)' }, 422);
+      return json(searchLog(store, { from, missesOnly: p.get('misses') === '1', limit: Number(p.get('limit') ?? 50) }));
     }
 
     const entry = path.match(/^\/v1\/knowledge\/([^/]+)(\/usage)?$/);

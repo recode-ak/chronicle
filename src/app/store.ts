@@ -79,6 +79,23 @@ export interface KnowledgeEntry extends NewEntry {
   updatedAt: string;
 }
 
+/** Поиск по базе знаний — запись журнала */
+export interface NewSearch {
+  person: string | null;
+  source: 'cli' | 'mcp';
+  /** Проект, из которого искали; null — только общие записи */
+  projectId: string | null;
+  query: string;
+  hits: number;
+  /** Лучшее совпадение; null — ничего не найдено */
+  topId: string | null;
+  topScore: number | null;
+}
+
+export interface StoredSearch extends NewSearch {
+  at: string;
+}
+
 export interface HistoryItem {
   at: string;
   candidateId: number | null;
@@ -119,6 +136,9 @@ export interface Store {
   getEntry(id: string): KnowledgeEntry | null;
   markFound(ids: string[]): void;
   markOpened(id: string): void;
+  insertSearch(search: NewSearch): void;
+  /** Поиски с даты, новые первыми */
+  searchesSince(from: string): StoredSearch[];
   getSegment(id: number): StoredSegment | null;
   /** Действующие (не superseded) сегменты, пересекающие [from, to); person = null — все люди */
   segmentsBetween(from: string, to: string, person: string | null): StoredSegment[];

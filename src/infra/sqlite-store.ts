@@ -4,10 +4,12 @@ import type {
   HistoryItem,
   KnowledgeEntry,
   NewEntry,
+  NewSearch,
   NewSegment,
   PendingCandidate,
   ProjectRef,
   Store,
+  StoredSearch,
   StoredSegment,
 } from '../app/store.ts';
 import { MIGRATIONS } from './migrations.ts';
@@ -260,6 +262,23 @@ export class SqliteStore implements Store {
 
   markOpened(id: string): void {
     this.db.run('UPDATE knowledge_entries SET opened = opened + 1, last_used_at = ? WHERE id = ?', [now(), id]);
+  }
+
+  insertSearch(x: NewSearch): void {
+    this.db.run(
+      `INSERT INTO knowledge_searches (at, person, source, project_id, query, hits, top_id, top_score)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [now(), x.person, x.source, x.projectId, x.query, x.hits, x.topId, x.topScore],
+    );
+  }
+
+  searchesSince(from: string): StoredSearch[] {
+    return this.db
+      .query<StoredSearch, [string]>(
+        `SELECT at, person, source, project_id AS projectId, query, hits, top_id AS topId, top_score AS topScore
+         FROM knowledge_searches WHERE at >= ? ORDER BY at DESC, id DESC`,
+      )
+      .all(from);
   }
 
   getSegment(id: number): StoredSegment | null {

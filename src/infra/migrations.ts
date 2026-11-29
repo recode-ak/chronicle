@@ -152,4 +152,19 @@ export const MIGRATIONS: string[] = [
   -- проект кандидата со scope project: NULL — проект запуска сессии
   ALTER TABLE knowledge_candidates ADD COLUMN project_id TEXT REFERENCES projects(id);
   `,
+  // Журнал поисков по базе знаний: пустые поиски тоже — видно, ищут ли агенты и находят ли
+  `
+  CREATE TABLE knowledge_searches (
+    id INTEGER PRIMARY KEY,
+    at TEXT NOT NULL,
+    person TEXT,
+    source TEXT NOT NULL CHECK (source IN ('cli', 'mcp')),
+    project_id TEXT REFERENCES projects(id), -- NULL — искали только в общих
+    query TEXT NOT NULL,
+    hits INTEGER NOT NULL,
+    top_id TEXT, -- лучшее совпадение; NULL — промах
+    top_score REAL
+  );
+  CREATE INDEX knowledge_searches_at ON knowledge_searches(at);
+  `,
 ];
